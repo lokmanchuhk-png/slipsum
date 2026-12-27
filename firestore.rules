@@ -1,0 +1,159 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection /trips/{tripId}:
+//   ownerId: string (required, immutable, 1..128, == request.auth.uid on create)
+//   name: string (required, 1..100)
+//   defaultCurrency: string (required, enum HKD|THB|USD|EUR|GBP|JPY|CNY)
+//   startDate: string (required, '' or YYYY-MM-DD)
+//   endDate: string (required, '' or YYYY-MM-DD)
+//   createdAt: number (required, immutable, > 0)
+//   updatedAt: number (required, >= createdAt)
+//
+// - Collection /receipts/{receiptId}:
+//   ownerId: string (required, immutable, 1..128, == request.auth.uid on create)
+//   tripId: string (required, '' or existing /trips/{tripId} owned by request.auth.uid, <= 64)
+//   merchant: string (required, 1..120)
+//   date: string (required, YYYY-MM-DD)
+//   amount: number (required, > 0 && <= 1000000)
+//   currency: string (required, enum HKD|THB|USD|EUR|GBP|JPY|CNY)
+//   category: string (required, enum food|clothes|accessories|groceries|beauty|transport|other)
+//   items: list (required, size <= 60)
+//   note: string (required, <= 300)
+//   thumbnailUrl: string (optional, <= 160000)
+//   rawText: string (optional, <= 12000)
+//   confidence: number (optional, 0..100)
+//   createdAt: number (required, immutable, > 0)
+//   updatedAt: number (required, >= createdAt)
+//
+// Access Matrix:
+// - /trips/{tripId}:
+//   get, list, delete: owner (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid && isValidTrip)
+//   update: owner (immutable: ownerId, createdAt; mutable: name, defaultCurrency, startDate, endDate, updatedAt)
+// - /receipts/{receiptId}:
+//   get, list, delete: owner (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid && isValidReceipt && hasValidTripRef)
+//   update: owner (immutable: ownerId, createdAt; mutable: tripId, merchant, date, amount, currency, category, items, note, thumbnailUrl, rawText, confidence, updatedAt)
+// - All other paths: deny by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidCurrency(code) {
+      return code is string && code in ['HKD', 'THB', 'USD', 'EUR', 'GBP', 'JPY', 'CNY'];
+    }
+
+    function isValidCategory(cat) {
+      return cat is string && cat in ['food', 'clothes', 'accessories', 'groceries', 'beauty', 'transport', 'other'];
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}[-][0-9]{2}[-][0-9]{2}$');
+    }
+
+    function isValidOptionalDate(val) {
+      return val is string && (val == '' || isValidIsoDate(val));
+    }
+
+    function hasValidTripRef(tripId) {
+      return tripId == ''
+        || (exists(/databases/$(database)/documents/trips/$(tripId))
+            && get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid);
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'defaultCurrency', 'startDate', 'endDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'defaultCurrency', 'startDate', 'endDate', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 100
+        && isValidCurrency(data.defaultCurrency)
+        && isValidOptionalDate(data.startDate)
+        && isValidOptionalDate(data.endDate)
+        && data.createdAt is number
+        && data.createdAt > 0
+        && data.updatedAt is number
+        && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidReceipt(data) {
+      return data.keys().hasAll([
+          'ownerId', 'tripId', 'merchant', 'date', 'amount', 'currency',
+          'category', 'items', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tripId', 'merchant', 'date', 'amount', 'currency',
+          'category', 'items', 'note', 'thumbnailUrl', 'rawText', 'confidence',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.tripId is string
+        && data.tripId.size() <= 64
+        && data.merchant is string
+        && data.merchant.size() > 0
+        && data.merchant.size() <= 120
+        && isValidIsoDate(data.date)
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 1000000
+        && isValidCurrency(data.currency)
+        && isValidCategory(data.category)
+        && data.items is list
+        && data.items.size() <= 60
+        && data.note is string
+        && data.note.size() <= 300
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 160000))
+        && (!('rawText' in data) || (data.rawText is string && data.rawText.size() <= 12000))
+        && (!('confidence' in data) || (data.confidence is number && data.confidence >= 0 && data.confidence <= 100))
+        && data.createdAt is number
+        && data.createdAt > 0
+        && data.updatedAt is number
+        && data.updatedAt >= data.createdAt;
+    }
+
+    match /trips/{tripId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidTrip(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidTrip(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isDocOwner();
+    }
+
+    match /receipts/{receiptId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidReceipt(request.resource.data)
+        && hasValidTripRef(request.resource.data.tripId);
+      allow update: if isDocOwner()
+        && isValidReceipt(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && hasValidTripRef(request.resource.data.tripId);
+      allow delete: if isDocOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

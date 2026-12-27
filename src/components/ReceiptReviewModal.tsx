@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Languages,
+  Luggage,
   Plus,
   RotateCw,
   ScanLine,
@@ -18,6 +19,7 @@ import type {
   LineItem,
   PendingReviewReceipt,
   ReceiptExpense,
+  Trip,
 } from '../types';
 import { CATEGORY_LIST, CURRENCY_LIST, formatMoney } from '../utils/currency';
 import { guessItemCategory } from '../utils/receiptParser';
@@ -25,11 +27,17 @@ import { translateBatchToChinese } from '../utils/translator';
 
 interface ReceiptReviewModalProps {
   draft: PendingReviewReceipt;
+  trips: Trip[];
+  isSignedIn: boolean;
+  isSaving: boolean;
   queueRemaining: number;
   isRescanning: boolean;
   onClose: () => void;
   onRescan: (rotation: number, enhanced: boolean) => Promise<void>;
-  onSave: (expense: Omit<ReceiptExpense, 'id' | 'createdAt'>, existingId?: string) => void;
+  onSave: (
+    expense: Omit<ReceiptExpense, 'id' | 'createdAt' | 'ownerId' | 'updatedAt'>,
+    existingId?: string,
+  ) => Promise<void>;
   onDeleteExisting?: (id: string) => void;
 }
 
@@ -39,6 +47,9 @@ function makeItemId(): string {
 
 export function ReceiptReviewModal({
   draft,
+  trips,
+  isSignedIn,
+  isSaving,
   queueRemaining,
   isRescanning,
   onClose,
@@ -48,6 +59,7 @@ export function ReceiptReviewModal({
 }: ReceiptReviewModalProps) {
   const [merchant, setMerchant] = useState(() => draft.parsed.merchant);
   const [date, setDate] = useState(() => draft.parsed.date);
+  const [tripId, setTripId] = useState(() => draft.tripId);
   const [amountStr, setAmountStr] = useState(() =>
     draft.parsed.total !== null ? draft.parsed.total.toFixed(2) : '',
   );
@@ -132,7 +144,7 @@ export function ReceiptReviewModal({
     }
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const cleanAmount = Number.parseFloat(amountStr);
     if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
@@ -150,7 +162,6 @@ export function ReceiptReviewModal({
         amount: Math.round((Number(i.amount) || 0) * 100) / 100,
       }));
 
-    // Derive receipt primary category from highest-spend item if items exist
     let primaryCategory = category;
     if (cleanItems.length > 0) {
       const spendByCat = new Map<ExpenseCategory, number>();
@@ -161,8 +172,9 @@ export function ReceiptReviewModal({
       if (top) primaryCategory = top[0];
     }
 
-    onSave(
+    await onSave(
       {
+        tripId,
         merchant: merchant.trim() || 'Untitled Shop',
         date: date || new Date().toISOString().slice(0, 10),
         amount: Math.round(cleanAmount * 100) / 100,
@@ -177,6 +189,16 @@ export function ReceiptReviewModal({
       draft.id,
     );
   }
+
+  const saveLabel = isSaving
+    ? 'Saving…'
+    : !isSignedIn
+      ? 'Sign in with Google & Save'
+      : isEditing
+        ? 'Save Changes'
+        : queueRemaining > 0
+          ? 'Save & Review Next'
+          : 'Save Receipt';
 
   return (
     <div
@@ -204,7 +226,7 @@ export function ReceiptReviewModal({
           </button>
         </div>
 
-        <form className="review-body" onSubmit={handleSubmit}>
+        <form className="review-body" onSubmit={(e) => void handleSubmit(e)}>
           <div className={`review-grid ${hasPhoto ? 'has-photo' : ''}`}>
             {hasPhoto && previewSrc && (
               <div className="review-photo-col">
@@ -342,6 +364,7 @@ export function ReceiptReviewModal({
                   <input
                     id="review-merchant-input"
                     type="text"
+                    maxLength={120}
                     className="text-input"
                     placeholder="e.g. Siam Square Boutique"
                     value={merchant}
@@ -361,6 +384,30 @@ export function ReceiptReviewModal({
                   />
                 </div>
               </div>
+
+              {/* Trip selector */}
+              {trips.length > 0 && (
+                <div className="field">
+                  <label htmlFor="review-trip-select" className="field-label field-label-icon">
+                    <Luggage size={13} aria-hidden="true" />
+                    Trip (旅程)
+                  </label>
+                  <select
+                    id="review-trip-select"
+                    className="text-input"
+                    value={tripId}
+                    onChange={(e) => setTripId(e.target.value)}
+                  >
+                    <option value="">General / Unassigned</option>
+                    {trips.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                        {t.startDate ? ` (${t.startDate})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Default Receipt Category (used when no line items or for tax/service) */}
               {items.length === 0 && (
@@ -441,6 +488,7 @@ export function ReceiptReviewModal({
                         <div className="line-item-top">
                           <input
                             type="text"
+                            maxLength={140}
                             className="line-item-name"
                             placeholder="Original item description"
                             aria-label="Original item description"
@@ -471,6 +519,7 @@ export function ReceiptReviewModal({
                         <div className="line-item-bottom">
                           <input
                             type="text"
+                            maxLength={140}
                             className="line-item-zh"
                             placeholder="中文名稱 (Chinese translation)"
                             aria-label="Chinese translation"
@@ -511,8 +560,9 @@ export function ReceiptReviewModal({
                 <input
                   id="review-note-input"
                   type="text"
+                  maxLength={300}
                   className="text-input"
-                  placeholder="e.g. Bangkok trip Day 2"
+                  placeholder="e.g. Day 2 evening market"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
@@ -541,6 +591,7 @@ export function ReceiptReviewModal({
                 id="review-delete-btn"
                 type="button"
                 className="btn btn-danger-ghost"
+                disabled={isSaving}
                 onClick={() => onDeleteExisting(draft.id!)}
               >
                 <Trash2 size={16} />
@@ -561,14 +612,10 @@ export function ReceiptReviewModal({
               id="review-save-btn"
               type="submit"
               className="btn btn-primary"
-              disabled={isRescanning || isTranslating}
+              disabled={isRescanning || isTranslating || isSaving}
             >
               <Check size={17} />
-              {isEditing
-                ? 'Save Changes'
-                : queueRemaining > 0
-                  ? 'Save & Review Next'
-                  : 'Add to Expenses'}
+              {saveLabel}
             </button>
           </div>
         </form>

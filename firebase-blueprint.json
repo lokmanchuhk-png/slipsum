@@ -1,0 +1,140 @@
+{
+  "entities": {
+    "Trip": {
+      "title": "Trip",
+      "description": "A multi-day trip workspace grouping receipts and expenses across days.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the trip owner.",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the trip (e.g. Bangkok Trip Dec 2026).",
+          "maxLength": 100
+        },
+        "defaultCurrency": {
+          "type": "string",
+          "description": "Default currency code for this trip.",
+          "pattern": "^(HKD|THB|USD|EUR|GBP|JPY|CNY)$"
+        },
+        "startDate": {
+          "type": "string",
+          "description": "Optional start date in YYYY-MM-DD format.",
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+        },
+        "endDate": {
+          "type": "string",
+          "description": "Optional end date in YYYY-MM-DD format.",
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in milliseconds since epoch."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Last update timestamp in milliseconds since epoch."
+        }
+      },
+      "required": ["ownerId", "name", "defaultCurrency", "startDate", "endDate", "createdAt", "updatedAt"]
+    },
+    "ReceiptExpense": {
+      "title": "ReceiptExpense",
+      "description": "A scanned or manually entered receipt with shop name, itemized descriptions, Chinese translations, and categories.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the receipt owner.",
+          "maxLength": 128
+        },
+        "tripId": {
+          "type": "string",
+          "description": "Associated Trip document ID, or empty string for unassigned receipts.",
+          "maxLength": 64
+        },
+        "merchant": {
+          "type": "string",
+          "description": "Shop or store name.",
+          "maxLength": 120
+        },
+        "date": {
+          "type": "string",
+          "description": "Receipt date in YYYY-MM-DD format.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "amount": {
+          "type": "number",
+          "description": "Total receipt expense amount (> 0)."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency code for this receipt.",
+          "pattern": "^(HKD|THB|USD|EUR|GBP|JPY|CNY)$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Primary expense category.",
+          "pattern": "^(food|clothes|accessories|groceries|beauty|transport|other)$"
+        },
+        "items": {
+          "type": "array",
+          "description": "Itemized line items with original description, Chinese translation, category, and amount (max 60 items)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note.",
+          "maxLength": 300
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Optional compact JPEG data URL thumbnail of the receipt photo.",
+          "maxLength": 160000
+        },
+        "rawText": {
+          "type": "string",
+          "description": "Optional raw OCR extracted text.",
+          "maxLength": 12000
+        },
+        "confidence": {
+          "type": "number",
+          "description": "Optional OCR confidence percentage (0-100)."
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in milliseconds since epoch."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Last update timestamp in milliseconds since epoch."
+        }
+      },
+      "required": [
+        "ownerId",
+        "tripId",
+        "merchant",
+        "date",
+        "amount",
+        "currency",
+        "category",
+        "items",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/trips/{tripId}": {
+      "schema": "Trip",
+      "description": "Per-user multi-day trips owned by ownerId."
+    },
+    "/receipts/{receiptId}": {
+      "schema": "ReceiptExpense",
+      "description": "Per-user receipt expenses owned by ownerId and optionally linked to a tripId."
+    }
+  }
+}

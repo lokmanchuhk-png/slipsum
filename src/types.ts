@@ -11,7 +11,18 @@ export type CurrencyCode = 'HKD' | 'THB' | 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY'
 
 export type OcrLanguage = 'eng' | 'eng+chi_tra' | 'eng+chi_sim' | 'eng+tha';
 
-export type LedgerViewMode = 'categories' | 'receipts';
+export type LedgerViewMode = 'days' | 'categories' | 'receipts';
+
+export interface Trip {
+  id: string;
+  ownerId: string;
+  name: string;
+  defaultCurrency: CurrencyCode;
+  startDate: string; // YYYY-MM-DD or ''
+  endDate: string; // YYYY-MM-DD or ''
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface LineItem {
   id: string;
@@ -30,6 +41,8 @@ export interface AmountCandidate {
 
 export interface ReceiptExpense {
   id: string;
+  ownerId?: string;
+  tripId: string; // Trip document ID, or '' for unassigned
   merchant: string; // Shop / Store name
   date: string; // YYYY-MM-DD
   amount: number;
@@ -41,6 +54,7 @@ export interface ReceiptExpense {
   rawText?: string;
   confidence?: number;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface ParsedReceipt {
@@ -57,6 +71,7 @@ export interface ParsedReceipt {
 
 export interface PendingReviewReceipt {
   id?: string; // present when editing existing receipt
+  tripId: string;
   sourceDataUrl?: string; // full/working image data URL for re-scanning/rotation
   previewDataUrl?: string;
   thumbnailUrl?: string;
