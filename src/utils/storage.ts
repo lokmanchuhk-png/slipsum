@@ -37,7 +37,7 @@ export function saveReceipts(receipts: ReceiptExpense[]): void {
 export function loadPreferredCurrency(): CurrencyCode {
   try {
     const val = localStorage.getItem(CURRENCY_KEY) as CurrencyCode | null;
-    if (val && ['HKD', 'USD', 'EUR', 'GBP', 'JPY', 'CNY'].includes(val)) {
+    if (val && ['HKD', 'THB', 'USD', 'EUR', 'GBP', 'JPY', 'CNY'].includes(val)) {
       return val;
     }
   } catch {
@@ -57,7 +57,7 @@ export function savePreferredCurrency(currency: CurrencyCode): void {
 export function loadOcrLanguage(): OcrLanguage {
   try {
     const val = localStorage.getItem(LANG_KEY) as OcrLanguage | null;
-    if (val && ['eng', 'eng+chi_tra', 'eng+chi_sim'].includes(val)) {
+    if (val && ['eng', 'eng+chi_tra', 'eng+chi_sim', 'eng+tha'].includes(val)) {
       return val;
     }
   } catch {

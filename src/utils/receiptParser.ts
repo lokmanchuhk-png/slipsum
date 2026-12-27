@@ -24,7 +24,8 @@ function makeId(): string {
 function parsePriceToken(raw: string): number | null {
   let cleaned = raw
     .trim()
-    .replace(/^(HK\$|US\$|CN¥|RMB|HKD|USD|EUR|GBP|JPY|CNY|\$|€|£|¥|S(?=\d))/i, '')
+    .replace(/^(HK\$|US\$|CN¥|RMB|HKD|THB|BAHT|USD|EUR|GBP|JPY|CNY|\$|฿|€|£|¥|S(?=\d))/i, '')
+    .replace(/(THB|BAHT|฿|บาท)$/i, '')
     .replace(/\s+/g, '')
     .replace(/[Oo](?=\d|\.)/g, '0')
     .replace(/(?<=\d|\.)[Oo]/g, '0')
@@ -52,6 +53,7 @@ function parsePriceToken(raw: string): number | null {
 }
 
 function detectCurrency(text: string): CurrencyCode | null {
+  if (/฿|\bTHB\b|\bBAHT\b|บาท/i.test(text)) return 'THB';
   if (/\bHK\$|\bHKD\b|港幣|港元/i.test(text)) return 'HKD';
   if (/\bUS\$|\bUSD\b/i.test(text)) return 'USD';
   if (/€|\bEUR\b/i.test(text)) return 'EUR';
@@ -129,7 +131,7 @@ function detectMerchant(lines: string[]): string {
     if (line.length < 2 || line.length > 52) continue;
     if (SKIP_MERCHANT_REGEX.test(line)) continue;
     // Skip lines that are mostly digits/punctuation
-    const letterCount = (line.match(/[a-zA-Z\u4e00-\u9fff]/g) ?? []).length;
+    const letterCount = (line.match(/[a-zA-Z\u4e00-\u9fff\u0e00-\u0e7f]/g) ?? []).length;
     if (letterCount < 2) continue;
     if (letterCount / line.length < 0.35) continue;
     // Clean up trailing address or price fragments
@@ -188,19 +190,19 @@ function guessCategory(merchant: string, rawText: string): ExpenseCategory {
 }
 
 const STRONG_TOTAL_RE =
-  /(grand\s*total|net\s*total|total\s*due|amount\s*due|balance\s*due|total\s*payable|final\s*total|總計|總額|合計|應付金額|實付|总计|总额|应付)/i;
+  /(grand\s*total|net\s*total|total\s*due|amount\s*due|balance\s*due|total\s*payable|final\s*total|總計|總額|合計|應付金額|實付|总计|总额|应付|รวมทั้งสิ้น|ยอดสุทธิ|รวมเงิน|ยอดรวม)/i;
 const GENERIC_TOTAL_RE = /\b(total|amount|net\s*amt|sum|pay|paid)\b/i;
 const SUBTOTAL_RE = /(sub\s*-?\s*total|小計|小计)/i;
 const NON_ITEM_RE =
-  /(total|sub\s*-?\s*total|tax|vat|gst|service\s*charge|svc\s*chg|tip|gratuity|change|cash|tendered|visa|mastercard|amex|octopus|alipay|wechat|card|paid|balance|rounding|discount|saved|saving|points|member|invoice|receipt|date|time|tel|phone|qty|items?\s*sold|合計|總計|總額|小計|找續|現金|服務費|折扣|税)/i;
+  /(total|sub\s*-?\s*total|tax|vat|gst|service\s*charge|svc\s*chg|tip|gratuity|change|cash|tendered|visa|mastercard|amex|octopus|alipay|wechat|promptpay|card|paid|balance|rounding|discount|saved|saving|points|member|invoice|receipt|date|time|tel|phone|qty|items?\s*sold|合計|總計|總額|小計|找續|現金|服務費|折扣|税|รวมทั้งสิ้น|ยอดสุทธิ|ยอดรวม|เงินทอน|เงินสด|ภาษี)/i;
 const CHANGE_OR_NOISE_RE =
-  /(change|找續|找零|saved|saving|discount|points|member|tel|phone|fax|order\s*#|inv|receipt\s*#|table|guest|qty|%|rate|card\s*\*|\*{3,})/i;
+  /(change|找續|找零|เงินทอน|saved|saving|discount|points|member|tel|phone|fax|order\s*#|inv|receipt\s*#|table|guest|qty|%|rate|card\s*\*|\*{3,})/i;
 const PAYMENT_LINE_RE =
-  /(visa|mastercard|amex|octopus|alipay|wechat|apple\s*pay|google\s*pay|credit\s*card|debit\s*card|paid\s*by)/i;
+  /(visa|mastercard|amex|octopus|alipay|wechat|promptpay|apple\s*pay|google\s*pay|credit\s*card|debit\s*card|paid\s*by)/i;
 
 // Matches price-like tokens (prefers decimals like 128.00 or currency-prefixed values)
 const PRICE_TOKEN_RE =
-  /(?:HK\$|US\$|CN¥|RMB|HKD|USD|EUR|GBP|JPY|CNY|\$|€|£|¥)?\s*\d{1,5}(?:,\d{3})*(?:[.,]\d{2})\b|(?:HK\$|US\$|CN¥|\$|€|£|¥)\s*\d{1,5}(?:,\d{3})*\b/gi;
+  /(?:HK\$|US\$|CN¥|RMB|HKD|THB|USD|EUR|GBP|JPY|CNY|\$|฿|€|£|¥)?\s*\d{1,5}(?:,\d{3})*(?:[.,]\d{2})(?:\s*(?:THB|฿|บาท))?\b|(?:HK\$|US\$|CN¥|THB|\$|฿|€|£|¥)\s*\d{1,5}(?:,\d{3})*\b/gi;
 
 function extractPricesFromLine(line: string): number[] {
   // Strip dates, times, and card masks so we don't misread them as prices
@@ -226,7 +228,7 @@ function cleanLineItemName(line: string): string {
   // Remove trailing price and currency symbol
   return line
     .replace(
-      /(?:HK\$|US\$|CN¥|RMB|HKD|USD|EUR|GBP|JPY|CNY|\$|€|£|¥)?\s*\d{1,5}(?:,\d{3})*(?:[.,]\d{2})\s*[A-Z]?\s*$/i,
+      /(?:HK\$|US\$|CN¥|RMB|HKD|THB|USD|EUR|GBP|JPY|CNY|\$|฿|€|£|¥)?\s*\d{1,5}(?:,\d{3})*(?:[.,]\d{2})\s*(?:THB|฿|บาท|[A-Z])?\s*$/i,
       '',
     )
     .replace(/^[\d]+\s*[xX*]\s*/, (match) => `${match.trim()} `)
@@ -259,7 +261,7 @@ export function parseReceiptText(rawText: string, confidence: number): ParsedRec
     // Extract line item if this looks like a purchased product/dish
     if (!NON_ITEM_RE.test(line)) {
       const name = cleanLineItemName(line);
-      const letterCount = (name.match(/[a-zA-Z\u4e00-\u9fff]/g) ?? []).length;
+      const letterCount = (name.match(/[a-zA-Z\u4e00-\u9fff\u0e00-\u0e7f]/g) ?? []).length;
       if (name.length >= 2 && letterCount >= 2 && lastPrice > 0) {
         items.push({
           id: makeId(),
@@ -285,7 +287,7 @@ export function parseReceiptText(rawText: string, confidence: number): ParsedRec
     } else if (PAYMENT_LINE_RE.test(line)) {
       score += 52;
       label = 'Payment amount';
-    } else if (/tax|vat|gst|service\s*charge|svc|服務費/i.test(line)) {
+    } else if (/tax|vat|gst|service\s*charge|svc|服務費|ภาษี/i.test(line)) {
       score -= 15;
       label = 'Tax / Service';
     }
@@ -296,7 +298,7 @@ export function parseReceiptText(rawText: string, confidence: number): ParsedRec
     }
 
     // Slight preference for explicit currency markers
-    if (/HK\$|US\$|\$|€|£|¥/i.test(line)) {
+    if (/HK\$|US\$|THB|\$|฿|€|£|¥|บาท/i.test(line)) {
       score += 10;
     }
 

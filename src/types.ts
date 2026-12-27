@@ -7,9 +7,9 @@ export type ExpenseCategory =
   | 'utilities'
   | 'other';
 
-export type CurrencyCode = 'HKD' | 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY';
+export type CurrencyCode = 'HKD' | 'THB' | 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY';
 
-export type OcrLanguage = 'eng' | 'eng+chi_tra' | 'eng+chi_sim';
+export type OcrLanguage = 'eng' | 'eng+chi_tra' | 'eng+chi_sim' | 'eng+tha';
 
 export interface LineItem {
   id: string;

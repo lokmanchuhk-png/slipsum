@@ -683,6 +683,7 @@ export default function App() {
                 <option value="eng">OCR: English (Fast)</option>
                 <option value="eng+chi_tra">OCR: EN + 繁體中文</option>
                 <option value="eng+chi_sim">OCR: EN + 简体中文</option>
+                <option value="eng+tha">OCR: EN + ไทย (Thai)</option>
               </select>
             </div>
           </div>

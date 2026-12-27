@@ -9,6 +9,7 @@ export interface CurrencyMeta {
 
 export const CURRENCIES: Record<CurrencyCode, CurrencyMeta> = {
   HKD: { code: 'HKD', symbol: 'HK$', label: 'HKD (HK$)', decimals: 2 },
+  THB: { code: 'THB', symbol: '฿', label: 'THB (฿)', decimals: 2 },
   USD: { code: 'USD', symbol: 'US$', label: 'USD (US$)', decimals: 2 },
   EUR: { code: 'EUR', symbol: '€', label: 'EUR (€)', decimals: 2 },
   GBP: { code: 'GBP', symbol: '£', label: 'GBP (£)', decimals: 2 },
