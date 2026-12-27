@@ -1,19 +1,23 @@
 export type ExpenseCategory =
-  | 'dining'
+  | 'food'
+  | 'clothes'
+  | 'accessories'
   | 'groceries'
-  | 'coffee'
+  | 'beauty'
   | 'transport'
-  | 'shopping'
-  | 'utilities'
   | 'other';
 
 export type CurrencyCode = 'HKD' | 'THB' | 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY';
 
 export type OcrLanguage = 'eng' | 'eng+chi_tra' | 'eng+chi_sim' | 'eng+tha';
 
+export type LedgerViewMode = 'categories' | 'receipts';
+
 export interface LineItem {
   id: string;
   name: string;
+  chineseName: string;
+  category: ExpenseCategory;
   amount: number;
 }
 
@@ -26,7 +30,7 @@ export interface AmountCandidate {
 
 export interface ReceiptExpense {
   id: string;
-  merchant: string;
+  merchant: string; // Shop / Store name
   date: string; // YYYY-MM-DD
   amount: number;
   currency: CurrencyCode;

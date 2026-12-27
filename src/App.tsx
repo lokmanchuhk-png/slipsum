@@ -6,23 +6,29 @@ import {
   Download,
   ImagePlus,
   Languages,
+  LayoutGrid,
   Plus,
   ReceiptText,
   ScanLine,
   Search,
   Sparkles,
+  Store,
   Trash2,
   Video,
   X,
 } from 'lucide-react';
 import { CameraModal } from './components/CameraModal';
+import { CategoryGroupView } from './components/CategoryGroupView';
 import { ExpenseLedger } from './components/ExpenseLedger';
 import { ReceiptReviewModal } from './components/ReceiptReviewModal';
+import { flattenReceiptEntries } from './utils/grouping';
 import type {
   CurrencyCode,
   DateFilter,
   ExpenseCategory,
+  LedgerViewMode,
   OcrLanguage,
+  ParsedReceipt,
   PendingReviewReceipt,
   ReceiptExpense,
 } from './types';
@@ -34,6 +40,7 @@ import {
   type SampleVariant,
 } from './utils/imagePreprocess';
 import { scanReceiptImage, type OcrProgress } from './utils/ocrService';
+import { guessItemCategory } from './utils/receiptParser';
 import {
   buildTextSummary,
   exportReceiptsToCsv,
@@ -44,8 +51,9 @@ import {
   savePreferredCurrency,
   saveReceipts,
 } from './utils/storage';
+import { translateBatchToChinese } from './utils/translator';
 
-const SAMPLE_ORDER: SampleVariant[] = ['cafe', 'grocery', 'dinner'];
+const SAMPLE_ORDER: SampleVariant[] = ['bangkok', 'cafe', 'grocery'];
 
 function makeExpenseId(): string {
   return `exp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -72,11 +80,43 @@ function isWithinDateFilter(isoDate: string, filter: DateFilter): boolean {
   return true;
 }
 
+async function enrichParsedItemsWithChinese(parsed: ParsedReceipt): Promise<ParsedReceipt> {
+  if (parsed.items.length === 0) return parsed;
+  try {
+    const names = parsed.items.map((item) => item.name);
+    const translations = await translateBatchToChinese(names);
+    const enrichedItems = parsed.items.map((item, idx) => {
+      const zh = translations[idx] ?? '';
+      return {
+        ...item,
+        chineseName: zh,
+        category: guessItemCategory(item.name, zh, parsed.category),
+      };
+    });
+
+    // Update receipt primary category from highest-spend item
+    const spendByCat = new Map<ExpenseCategory, number>();
+    for (const item of enrichedItems) {
+      spendByCat.set(item.category, (spendByCat.get(item.category) ?? 0) + item.amount);
+    }
+    const topCat = Array.from(spendByCat.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+    return {
+      ...parsed,
+      category: topCat ?? parsed.category,
+      items: enrichedItems,
+    };
+  } catch {
+    return parsed;
+  }
+}
+
 export default function App() {
   const [receipts, setReceipts] = useState<ReceiptExpense[]>(() => loadReceipts());
   const [currency, setCurrency] = useState<CurrencyCode>(() => loadPreferredCurrency());
   const [ocrLang, setOcrLang] = useState<OcrLanguage>(() => loadOcrLanguage());
 
+  const [viewMode, setViewMode] = useState<LedgerViewMode>('categories');
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -144,14 +184,26 @@ export default function App() {
             enhance: true,
           });
 
-          const parsed = await scanReceiptImage(processed.ocrDataUrl, ocrLang, (p) => {
+          const rawParsed = await scanReceiptImage(processed.ocrDataUrl, ocrLang, (p) => {
             setScanningState({
               previewUrl: processed.previewDataUrl,
-              progress: p,
+              progress: {
+                stage: p.stage,
+                progress: Math.min(88, Math.round(p.progress * 0.88)),
+              },
               batchIndex: i + 1,
               batchTotal: dataUrls.length,
             });
           });
+
+          setScanningState({
+            previewUrl: processed.previewDataUrl,
+            progress: { stage: 'Translating items to 中文 & categorizing…', progress: 93 },
+            batchIndex: i + 1,
+            batchTotal: dataUrls.length,
+          });
+
+          const parsed = await enrichParsedItemsWithChinese(rawParsed);
 
           drafts.push({
             sourceDataUrl,
@@ -172,7 +224,7 @@ export default function App() {
             rotation: 0,
             enhanced: false,
             parsed: {
-              merchant: 'Scanned Receipt',
+              merchant: 'Scanned Shop',
               date: new Date().toISOString().slice(0, 10),
               total: null,
               detectedCurrency: null,
@@ -220,7 +272,8 @@ export default function App() {
           rotation: nextRotation,
           enhance: nextEnhanced,
         });
-        const parsed = await scanReceiptImage(processed.ocrDataUrl, ocrLang);
+        const rawParsed = await scanReceiptImage(processed.ocrDataUrl, ocrLang);
+        const parsed = await enrichParsedItemsWithChinese(rawParsed);
 
         setReviewQueue((prev) => {
           if (prev.length === 0) return prev;
@@ -235,7 +288,7 @@ export default function App() {
           };
           return [updated, ...prev.slice(1)];
         });
-        showToast('Receipt re-scanned.');
+        showToast('Receipt re-scanned & translated.');
       } catch {
         showToast('Re-scan failed. Try adjusting the image or editing directly.');
       } finally {
@@ -288,7 +341,7 @@ export default function App() {
           date: today,
           total: null,
           detectedCurrency: currency,
-          category: 'other',
+          category: 'food',
           items: [],
           candidates: [],
           rawText: '',
@@ -332,32 +385,57 @@ export default function App() {
     }
   }, [processDataUrls, sampleCursor]);
 
+  // Receipts matching the date filter
+  const dateFilteredReceipts = useMemo(
+    () => receipts.filter((r) => isWithinDateFilter(r.date, dateFilter)),
+    [receipts, dateFilter],
+  );
+
+  // Item-level entries matching date + category + search (used for category view & exact category totals)
+  const filteredEntries = useMemo(
+    () => flattenReceiptEntries(dateFilteredReceipts, categoryFilter, searchQuery),
+    [dateFilteredReceipts, categoryFilter, searchQuery],
+  );
+
+  // Receipt-level list matching date + category + search (for By Shop view)
   const filteredReceipts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return receipts.filter((r) => {
-      if (!isWithinDateFilter(r.date, dateFilter)) return false;
-      if (categoryFilter !== 'all' && r.category !== categoryFilter) return false;
+    return dateFilteredReceipts.filter((r) => {
+      if (categoryFilter !== 'all') {
+        const hasCat =
+          r.items.length > 0
+            ? r.items.some((i) => i.category === categoryFilter)
+            : r.category === categoryFilter;
+        if (!hasCat) return false;
+      }
       if (q) {
         const matchMerchant = r.merchant.toLowerCase().includes(q);
         const matchNote = r.note.toLowerCase().includes(q);
-        const matchItem = r.items.some((i) => i.name.toLowerCase().includes(q));
+        const matchItem = r.items.some(
+          (i) =>
+            i.name.toLowerCase().includes(q) ||
+            i.chineseName.toLowerCase().includes(q),
+        );
         if (!matchMerchant && !matchNote && !matchItem) return false;
       }
       return true;
     });
-  }, [receipts, dateFilter, categoryFilter, searchQuery]);
+  }, [dateFilteredReceipts, categoryFilter, searchQuery]);
 
   const isFiltered =
     dateFilter !== 'all' || categoryFilter !== 'all' || searchQuery.trim().length > 0;
 
-  // Compute totals (grouped by currency if mixed)
+  // Compute totals directly from filteredEntries so item-level category filtering sums accurately
   const totalsByCurrency = useMemo(() => {
     const map = new Map<CurrencyCode, number>();
-    for (const r of filteredReceipts) {
-      map.set(r.currency, Math.round(((map.get(r.currency) ?? 0) + r.amount) * 100) / 100);
+    for (const entry of filteredEntries) {
+      map.set(
+        entry.currency,
+        Math.round(((map.get(entry.currency) ?? 0) + entry.amount) * 100) / 100,
+      );
     }
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
-  }, [filteredReceipts]);
+  }, [filteredEntries]);
 
   const primaryTotal = useMemo(() => {
     if (totalsByCurrency.length === 0) return { amount: 0, code: currency };
@@ -371,27 +449,64 @@ export default function App() {
     return { amount: totalsByCurrency[0][1], code: totalsByCurrency[0][0] };
   }, [totalsByCurrency, currency]);
 
-  const allTimeSum = useMemo(() => {
-    return Math.round(receipts.reduce((sum, r) => sum + r.amount, 0) * 100) / 100;
-  }, [receipts]);
+  const allTimeTotalsText = useMemo(() => {
+    const map = new Map<CurrencyCode, number>();
+    for (const r of receipts) {
+      map.set(r.currency, Math.round(((map.get(r.currency) ?? 0) + r.amount) * 100) / 100);
+    }
+    if (map.size === 0) return formatMoney(0, currency);
+    return Array.from(map.entries())
+      .map(([c, amt]) => formatMoney(amt, c))
+      .join(' + ');
+  }, [receipts, currency]);
+
+  // Item-level category breakdown bar (computed across date + search filtered entries for primary currency)
+  const breakdownEntries = useMemo(
+    () => flattenReceiptEntries(dateFilteredReceipts, 'all', searchQuery),
+    [dateFilteredReceipts, searchQuery],
+  );
 
   const categoryBreakdown = useMemo(() => {
-    const totals = new Map<ExpenseCategory, number>();
-    let grand = 0;
-    for (const r of filteredReceipts) {
-      totals.set(r.category, (totals.get(r.category) ?? 0) + r.amount);
-      grand += r.amount;
+    const totals = new Map<ExpenseCategory, Map<CurrencyCode, number>>();
+    const weights = new Map<ExpenseCategory, number>();
+    let grandWeight = 0;
+
+    for (const entry of breakdownEntries) {
+      const curMap = totals.get(entry.category) ?? new Map<CurrencyCode, number>();
+      curMap.set(
+        entry.currency,
+        Math.round(((curMap.get(entry.currency) ?? 0) + entry.amount) * 100) / 100,
+      );
+      totals.set(entry.category, curMap);
+
+      const w = Math.max(0, entry.amount);
+      weights.set(entry.category, (weights.get(entry.category) ?? 0) + w);
+      grandWeight += w;
     }
-    if (grand <= 0) return [];
+
+    if (grandWeight <= 0) return [];
+
     return Array.from(totals.entries())
-      .map(([cat, amount]) => ({
-        category: cat,
-        meta: CATEGORIES[cat],
-        amount: Math.round(amount * 100) / 100,
-        pct: Math.round((amount / grand) * 100),
-      }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [filteredReceipts]);
+      .map(([cat, curMap]) => {
+        const w = weights.get(cat) ?? 0;
+        const amtText = Array.from(curMap.entries())
+          .map(([c, a]) => formatMoney(a, c))
+          .join(' + ');
+        return {
+          category: cat,
+          meta: CATEGORIES[cat],
+          amountText: amtText,
+          weight: w,
+          pct: Math.round((w / grandWeight) * 100),
+        };
+      })
+      .sort((a, b) => b.weight - a.weight);
+  }, [breakdownEntries]);
+
+  const totalItemCount = useMemo(
+    () => filteredEntries.filter((e) => !e.isAdjustment).length,
+    [filteredEntries],
+  );
 
   const handleCopySummary = useCallback(async () => {
     const text = buildTextSummary(filteredReceipts, currency);
@@ -453,7 +568,7 @@ export default function App() {
           </div>
           <div>
             <h1 className="brand-title">SlipSum</h1>
-            <p className="brand-sub">On-device receipt scanner &amp; expense tally</p>
+            <p className="brand-sub">Receipt OCR · 中文翻譯 · Category Expense Sum</p>
           </div>
         </div>
 
@@ -495,7 +610,7 @@ export default function App() {
                   exportReceiptsToCsv(filteredReceipts);
                   showToast('CSV exported');
                 }}
-                title="Download CSV spreadsheet"
+                title="Download itemized CSV spreadsheet"
               >
                 <Download size={15} />
                 <span className="hide-xs">CSV</span>
@@ -511,7 +626,11 @@ export default function App() {
           <div className="summary-top">
             <div>
               <span className="summary-eyebrow">
-                {isFiltered ? 'Filtered Expenses Sum' : 'Total Expenses Sum'}
+                {categoryFilter !== 'all'
+                  ? `${CATEGORIES[categoryFilter].label} · ${CATEGORIES[categoryFilter].zhLabel}`
+                  : isFiltered
+                    ? 'Filtered Expenses Sum'
+                    : 'Total Expenses Sum'}
               </span>
               <div id="grand-total-display" className="grand-total mono">
                 {formatMoney(primaryTotal.amount, primaryTotal.code)}
@@ -535,14 +654,9 @@ export default function App() {
                 </span>
               </div>
               <div className="stat-block">
-                <span className="stat-label">Average</span>
-                <span className="stat-value mono">
-                  {formatMoney(
-                    filteredReceipts.length > 0
-                      ? primaryTotal.amount / filteredReceipts.length
-                      : 0,
-                    primaryTotal.code,
-                  )}
+                <span className="stat-label">Items</span>
+                <span id="item-count-display" className="stat-value mono">
+                  {totalItemCount}
                 </span>
               </div>
             </div>
@@ -559,7 +673,7 @@ export default function App() {
                       width: `${Math.max(seg.pct, 3)}%`,
                       backgroundColor: seg.meta.color,
                     }}
-                    title={`${seg.meta.label}: ${formatMoney(seg.amount, primaryTotal.code)} (${seg.pct}%)`}
+                    title={`${seg.meta.label} (${seg.meta.zhLabel}): ${seg.amountText} (${seg.pct}%)`}
                   />
                 ))}
               </div>
@@ -579,10 +693,10 @@ export default function App() {
                       className="cat-dot"
                       style={{ backgroundColor: seg.meta.color }}
                     />
-                    <span>{seg.meta.label}</span>
-                    <span className="mono legend-amt">
-                      {formatMoney(seg.amount, primaryTotal.code)}
+                    <span>
+                      {seg.meta.label} {seg.meta.zhLabel}
                     </span>
+                    <span className="mono legend-amt">{seg.amountText}</span>
                   </button>
                 ))}
               </div>
@@ -721,14 +835,38 @@ export default function App() {
           )}
         </section>
 
-        {/* Ledger Section */}
-        <section className="ledger-section" aria-label="Receipt ledger">
+        {/* Ledger / Category Groups Section */}
+        <section className="ledger-section" aria-label="Recorded expenses">
           <div className="ledger-toolbar">
             <div className="ledger-heading-row">
-              <h2>Receipts</h2>
+              <div className="view-switcher" role="tablist" aria-label="Expense view mode">
+                <button
+                  id="view-categories-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'categories'}
+                  className={`view-tab ${viewMode === 'categories' ? 'active' : ''}`}
+                  onClick={() => setViewMode('categories')}
+                >
+                  <LayoutGrid size={14} />
+                  By Category (按分類)
+                </button>
+                <button
+                  id="view-receipts-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'receipts'}
+                  className={`view-tab ${viewMode === 'receipts' ? 'active' : ''}`}
+                  onClick={() => setViewMode('receipts')}
+                >
+                  <Store size={14} />
+                  By Shop (按商店)
+                </button>
+              </div>
+
               {isFiltered && receipts.length > 0 && (
                 <span className="filter-summary-note mono">
-                  All-time: {formatMoney(allTimeSum, currency)}
+                  All-time: {allTimeTotalsText}
                 </span>
               )}
             </div>
@@ -741,7 +879,7 @@ export default function App() {
                     id="ledger-search-input"
                     type="search"
                     className="search-input"
-                    placeholder="Search store or item…"
+                    placeholder="Search shop, item, or 中文…"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
@@ -785,25 +923,37 @@ export default function App() {
                     className="clear-cat-chip"
                     onClick={() => setCategoryFilter('all')}
                   >
-                    {CATEGORIES[categoryFilter].label} <X size={12} />
+                    {CATEGORIES[categoryFilter].label} · {CATEGORIES[categoryFilter].zhLabel}{' '}
+                    <X size={12} />
                   </button>
                 )}
               </div>
             )}
           </div>
 
-          <ExpenseLedger
-            receipts={filteredReceipts}
-            totalCount={receipts.length}
-            onSelect={handleSelectExisting}
-            onDelete={handleDeleteReceipt}
-            onTrySample={() => void handleTrySample()}
-          />
+          {viewMode === 'categories' ? (
+            <CategoryGroupView
+              receipts={dateFilteredReceipts}
+              totalReceiptCount={receipts.length}
+              categoryFilter={categoryFilter}
+              searchQuery={searchQuery}
+              onSelectReceipt={handleSelectExisting}
+              onTrySample={() => void handleTrySample()}
+            />
+          ) : (
+            <ExpenseLedger
+              receipts={filteredReceipts}
+              totalCount={receipts.length}
+              onSelect={handleSelectExisting}
+              onDelete={handleDeleteReceipt}
+              onTrySample={() => void handleTrySample()}
+            />
+          )}
 
           {receipts.length > 0 && (
             <div className="ledger-footer">
               <span className="privacy-note">
-                100% on-device OCR — photos &amp; expenses stay in your browser.
+                Items auto-translated to 中文 &amp; grouped by category. Tap any row to edit.
               </span>
               <button
                 id="clear-all-btn"

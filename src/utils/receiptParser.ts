@@ -140,51 +140,63 @@ function detectMerchant(lines: string[]): string {
   return 'Scanned Receipt';
 }
 
+const ACCESSORIES_RE =
+  /earring|necklace|bracelet|bangle|ring\b|rings\b|sunglass|glasses|handbag|tote\s*bag|crossbody|shoulder\s*bag|backpack|pouch|wallet|purse|belt\b|hat\b|cap\b|scarf|watch\b|keychain|umbrella|jewelry|jewellery|brooch|hair\s*clip|hair\s*tie|phone\s*case|ribbon|ear\s*cuff|anklet|bag\b|耳環|項鍊|手鍊|手鐲|戒指|眼鏡|太陽眼鏡|手袋|托特包|斜孭袋|單肩包|背囊|收納袋|銀包|錢包|皮帶|帽子|鴨舌帽|漁夫帽|圍巾|絲巾|手錶|鎖匙扣|雨傘|首飾|胸針|髮夾|髮圈|手機殼|配件|配飾|ต่างหู|สร้อย|กำไล|แหวน|กระเป๋า|แว่น|หมวก|เข็มขัด|นาฬิกา|กิ๊บ/i;
+
+const CLOTHES_RE =
+  /shirt|t-?shirt|tee\b|blouse|dress\b|skirt|jeans|pants|trouser|shorts|jacket|coat\b|hoodie|sweater|cardigan|vest\b|sneaker|shoe|sandal|boot\b|socks|underwear|pajama|swimwear|bra\b|tank\s*top|crop\s*top|linen|denim|cotton\s*top|apparel|clothing|polo|uniqlo|zara|h&m|襯衫|T恤|連身裙|半身裙|裙子|牛仔褲|長褲|短褲|外套|大衣|衛衣|毛衣|開衫|背心|運動鞋|跑步鞋|鞋|涼鞋|靴|襪|內衣|睡衣|泳衣|上衣|服飾|衣著|เสื้อ|กางเกง|กระโปรง|ชุดเดรส|รองเท้า|ถุงเท้า/i;
+
+const BEAUTY_RE =
+  /mask|lip\s*balm|lipstick|hand\s*cream|lotion|cleanser|sunscreen|shampoo|conditioner|body\s*wash|toothpaste|perfume|serum|toner|moisturiz|cosmetic|makeup|skincare|pharmacy|watsons|mannings|boots\s*store|面膜|潤唇膏|唇膏|護手霜|乳液|洗面|防曬|洗頭水|護髮素|沐浴|牙膏|香水|精華|護膚|美妝|藥妝|ครีม|มาส์ก|ลิป|แชมพู|สบู่/i;
+
+const TRANSPORT_RE =
+  /uber|grab|taxi|cab\b|mtr|bts\b|mrt\b|bus\b|rail|metro|transit|airport|parking|fuel|petrol|shell|esso|caltex|toll|flight|airline|ferry|ticket|octopus\s*top|車費|的士|網約車|車票|泊車|路費|地鐵|港鐵|空鐵/i;
+
+const GROCERIES_RE =
+  /supermarket|grocery|wellcome|parknshop|aeon|7-eleven|circle\s*k|trader\s*joe|whole\s*foods|costco|walmart|eggs?\b|milk\b|avocado|sourdough|yogurt|cheese|butter|olive\s*oil|produce|tissue|napkin|detergent|soap|towel|battery|charger|cable|雞蛋|鮮奶|燕麥奶|牛油果|酸種麵包|乳酪|芝士|牛油|橄欖油|紙巾|洗衣液|番梘|毛巾|電池|日用|雜貨/i;
+
+const FOOD_RE =
+  /coffee|cafe|café|roast|starbucks|espresso|americano|cappuccino|latte|matcha|mocha|bakery|croissant|bagel|muffin|cake|bread|pastry|sandwich|burger|pizza|pasta|noodle|ramen|sushi|salad|soup|rice|chicken|beef|pork|shrimp|fish|wonton|curry|spring\s*roll|pad\s*thai|tom\s*yum|som\s*tum|mango|dim\s*sum|restaurant|kitchen|bistro|bar\b|grill|dining|diner|eatery|hotpot|bbq|snack|chocolate|cookie|chips|ice\s*cream|water|juice|beer|wine|tea\b|service\s*charge|table\s*\d|咖啡|拿鐵|抹茶|奶茶|檸茶|茶|牛角包|麵包|蛋糕|三文治|漢堡|薄餅|意粉|麵|拉麵|壽司|沙律|湯|飯|雞|牛|豬|蝦|魚|雲吞|咖喱|春卷|炒河粉|冬蔭功|芒果|點心|零食|朱古力|曲奇|薯片|雪糕|水|果汁|啤酒|餐|ผัดไทย|ต้มยำ|ส้มตำ|ข้าว|ชา|กาแฟ|น้ำ|ขนม/i;
+
+export function guessItemCategory(
+  itemName: string,
+  chineseName = '',
+  fallbackCategory: ExpenseCategory = 'other',
+): ExpenseCategory {
+  const haystack = `${itemName} ${chineseName}`.toLowerCase();
+  if (!haystack.trim()) return fallbackCategory;
+
+  if (ACCESSORIES_RE.test(haystack)) return 'accessories';
+  if (CLOTHES_RE.test(haystack)) return 'clothes';
+  if (BEAUTY_RE.test(haystack)) return 'beauty';
+  if (TRANSPORT_RE.test(haystack)) return 'transport';
+  if (FOOD_RE.test(haystack) && !/eggs?\b|japanese\s*milk|avocado\s*pack|sourdough\s*loaf|greek\s*yogurt|雞蛋|日本鮮奶|牛油果裝|酸種麵包|希臘乳酪/i.test(haystack)) {
+    return 'food';
+  }
+  if (GROCERIES_RE.test(haystack)) return 'groceries';
+  if (FOOD_RE.test(haystack)) return 'food';
+
+  return fallbackCategory;
+}
+
 function guessCategory(merchant: string, rawText: string): ExpenseCategory {
   const haystack = `${merchant}\n${rawText}`.toLowerCase();
 
-  if (
-    /coffee|cafe|café|roast|starbucks|pacific coffee|espresso|latte|matcha|bakery|croissant|tea house|bubble tea|cake|pastry/.test(
-      haystack,
-    )
-  ) {
-    return 'coffee';
+  if (ACCESSORIES_RE.test(haystack) && !CLOTHES_RE.test(haystack) && !FOOD_RE.test(haystack)) {
+    return 'accessories';
   }
-  if (
-    /supermarket|market|grocery|wellcome|parknshop|aeon|7-eleven|circle k|trader joe|whole foods|costco|walmart|marks & spencer|fresh|eggs|milk|avocado|sourdough|yogurt|produce/.test(
-      haystack,
-    )
-  ) {
+  if (/boutique|uniqlo|zara|h&m|apparel|clothing|fashion/.test(haystack)) {
+    return 'clothes';
+  }
+  if (/supermarket|fresh\s*market|grocery|wellcome|parknshop|aeon|whole\s*foods|costco/.test(haystack)) {
     return 'groceries';
   }
-  if (
-    /restaurant|noodle|kitchen|bistro|sushi|ramen|dim sum|bar|grill|pizza|burger|dining|diner|eatery|wonton|curry|steaks?|hotpot|bbq|service charge|table\s*\d|茶餐廳|餐廳|麵|酒家/.test(
-      haystack,
-    )
-  ) {
-    return 'dining';
-  }
-  if (
-    /uber|taxi|cab|mtr|bus|rail|metro|transit|airport|parking|fuel|petrol|shell|esso|caltex|toll|flight|airline|ferry|octopus top|車費|的士/.test(
-      haystack,
-    )
-  ) {
-    return 'transport';
-  }
-  if (
-    /uniqlo|ikea|apple store|zara|h&m|nike|adidas|pharmacy|watsons|mannings|muji|log-on|department|mall|clothing|shoes|apparel|electronics|amazon/.test(
-      haystack,
-    )
-  ) {
-    return 'shopping';
-  }
-  if (
-    /electric|water|gas|internet|broadband|mobile|telecom|hkbn|pccw|clp|towngas|cloud|hosting|subscription|utility|bill/.test(
-      haystack,
-    )
-  ) {
-    return 'utilities';
-  }
+  if (FOOD_RE.test(haystack)) return 'food';
+  if (CLOTHES_RE.test(haystack)) return 'clothes';
+  if (ACCESSORIES_RE.test(haystack)) return 'accessories';
+  if (BEAUTY_RE.test(haystack)) return 'beauty';
+  if (TRANSPORT_RE.test(haystack)) return 'transport';
+  if (GROCERIES_RE.test(haystack)) return 'groceries';
 
   return 'other';
 }
@@ -266,6 +278,8 @@ export function parseReceiptText(rawText: string, confidence: number): ParsedRec
         items.push({
           id: makeId(),
           name,
+          chineseName: '',
+          category: guessItemCategory(name, '', category),
           amount: lastPrice,
         });
       }

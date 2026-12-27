@@ -32,57 +32,65 @@ export function formatMoney(amount: number, currency: CurrencyCode): string {
 export interface CategoryMeta {
   id: ExpenseCategory;
   label: string;
+  zhLabel: string;
   color: string;
   softBg: string;
   ink: string;
 }
 
 export const CATEGORIES: Record<ExpenseCategory, CategoryMeta> = {
-  dining: {
-    id: 'dining',
-    label: 'Dining',
+  food: {
+    id: 'food',
+    label: 'Food',
+    zhLabel: '食品餐飲',
     color: '#c25938',
     softBg: '#fbece7',
     ink: '#8c3920',
   },
-  groceries: {
-    id: 'groceries',
-    label: 'Groceries',
-    color: '#2e7d5b',
-    softBg: '#e7f4ee',
-    ink: '#1d573e',
-  },
-  coffee: {
-    id: 'coffee',
-    label: 'Coffee & Bakery',
-    color: '#8c5a32',
-    softBg: '#f5ece4',
-    ink: '#633c1e',
-  },
-  transport: {
-    id: 'transport',
-    label: 'Transport',
-    color: '#2b6cb0',
+  clothes: {
+    id: 'clothes',
+    label: 'Clothes',
+    zhLabel: '服飾衣著',
+    color: '#2b5f8f',
     softBg: '#e8f1fa',
-    ink: '#1e4d80',
+    ink: '#1d4366',
   },
-  shopping: {
-    id: 'shopping',
-    label: 'Shopping',
+  accessories: {
+    id: 'accessories',
+    label: 'Accessories',
+    zhLabel: '配飾配件',
     color: '#b4690e',
     softBg: '#fbf1e2',
     ink: '#7d4706',
   },
-  utilities: {
-    id: 'utilities',
-    label: 'Bills & Tech',
-    color: '#4a607a',
-    softBg: '#ecf0f5',
-    ink: '#314257',
+  groceries: {
+    id: 'groceries',
+    label: 'Groceries',
+    zhLabel: '日用雜貨',
+    color: '#2e7d5b',
+    softBg: '#e7f4ee',
+    ink: '#1d573e',
+  },
+  beauty: {
+    id: 'beauty',
+    label: 'Beauty & Care',
+    zhLabel: '美妝護理',
+    color: '#b54865',
+    softBg: '#fae8ee',
+    ink: '#802d44',
+  },
+  transport: {
+    id: 'transport',
+    label: 'Transport',
+    zhLabel: '交通出行',
+    color: '#1d7474',
+    softBg: '#e4f4f4',
+    ink: '#135252',
   },
   other: {
     id: 'other',
     label: 'Other',
+    zhLabel: '其他',
     color: '#6b675e',
     softBg: '#efede8',
     ink: '#48453e',
@@ -90,3 +98,28 @@ export const CATEGORIES: Record<ExpenseCategory, CategoryMeta> = {
 };
 
 export const CATEGORY_LIST: CategoryMeta[] = Object.values(CATEGORIES);
+
+/**
+ * Maps legacy category keys from earlier versions to the current taxonomy.
+ */
+export function normalizeCategory(raw: string | undefined): ExpenseCategory {
+  switch (raw) {
+    case 'food':
+    case 'dining':
+    case 'coffee':
+      return 'food';
+    case 'clothes':
+    case 'shopping':
+      return 'clothes';
+    case 'accessories':
+      return 'accessories';
+    case 'groceries':
+      return 'groceries';
+    case 'beauty':
+      return 'beauty';
+    case 'transport':
+      return 'transport';
+    default:
+      return 'other';
+  }
+}

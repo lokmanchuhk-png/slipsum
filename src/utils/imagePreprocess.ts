@@ -147,7 +147,7 @@ export async function preprocessReceiptImage(
   };
 }
 
-export type SampleVariant = 'cafe' | 'grocery' | 'dinner';
+export type SampleVariant = 'bangkok' | 'cafe' | 'grocery';
 
 const SAMPLES: Record<
   SampleVariant,
@@ -163,6 +163,20 @@ const SAMPLES: Record<
     payment: string;
   }
 > = {
+  bangkok: {
+    merchant: 'SIAM SQUARE BOUTIQUE',
+    subtitle: 'Pathum Wan, Bangkok',
+    date: '2026-12-27  15:20',
+    items: [
+      { name: 'Cotton Linen Shirt', price: '690.00' },
+      { name: 'Silver Hoop Earrings', price: '320.00' },
+      { name: 'Canvas Tote Bag', price: '450.00' },
+      { name: 'Thai Iced Milk Tea', price: '85.00' },
+    ],
+    subtotal: '1,545.00',
+    total: 'THB 1,545.00',
+    payment: 'PROMPTPAY',
+  },
   cafe: {
     merchant: 'HARBOUR ROASTERS CAFE',
     subtitle: 'Central, Hong Kong',
@@ -190,22 +204,6 @@ const SAMPLES: Record<
     subtotal: '194.00',
     total: 'HK$194.00',
     payment: 'VISA **** 4821',
-  },
-  dinner: {
-    merchant: 'KOWLOON NOODLE HOUSE',
-    subtitle: 'Tsim Sha Tsui',
-    date: '2026-12-25  20:30',
-    items: [
-      { name: 'Wonton Noodle Soup', price: '68.00' },
-      { name: 'Beef Brisket Curry', price: '92.00' },
-      { name: 'Crispy Spring Rolls', price: '48.00' },
-      { name: 'Iced Lemon Tea x2', price: '42.00' },
-    ],
-    subtotal: '250.00',
-    extraLabel: '10% Service Charge',
-    extraValue: '25.00',
-    total: 'HK$275.00',
-    payment: 'MASTERCARD',
   },
 };
 

@@ -3,10 +3,12 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Languages,
   Plus,
   RotateCw,
   ScanLine,
   Sparkles,
+  Store,
   Trash2,
   X,
 } from 'lucide-react';
@@ -18,6 +20,8 @@ import type {
   ReceiptExpense,
 } from '../types';
 import { CATEGORY_LIST, CURRENCY_LIST, formatMoney } from '../utils/currency';
+import { guessItemCategory } from '../utils/receiptParser';
+import { translateBatchToChinese } from '../utils/translator';
 
 interface ReceiptReviewModalProps {
   draft: PendingReviewReceipt;
@@ -55,6 +59,7 @@ export function ReceiptReviewModal({
   const [note, setNote] = useState(() => draft.note);
   const [showRawText, setShowRawText] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const itemsSum = useMemo(() => {
@@ -66,21 +71,36 @@ export function ReceiptReviewModal({
     return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
   }, [amountStr]);
 
-  if (!draft) return null;
-
   const isEditing = Boolean(draft.id);
   const hasPhoto = Boolean(draft.previewDataUrl || draft.thumbnailUrl);
   const previewSrc = draft.previewDataUrl ?? draft.thumbnailUrl;
 
   function handleAddItem() {
-    setItems((prev) => [...prev, { id: makeItemId(), name: '', amount: 0 }]);
+    setItems((prev) => [
+      ...prev,
+      { id: makeItemId(), name: '', chineseName: '', category, amount: 0 },
+    ]);
   }
 
-  function handleUpdateItem(id: string, field: 'name' | 'amount', value: string) {
+  function handleUpdateItem(
+    id: string,
+    field: 'name' | 'chineseName' | 'category' | 'amount',
+    value: string,
+  ) {
     setItems((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
-        if (field === 'name') return { ...item, name: value };
+        if (field === 'name') {
+          const autoCat = guessItemCategory(value, item.chineseName, item.category);
+          return { ...item, name: value, category: autoCat };
+        }
+        if (field === 'chineseName') {
+          const autoCat = guessItemCategory(item.name, value, item.category);
+          return { ...item, chineseName: value, category: autoCat };
+        }
+        if (field === 'category') {
+          return { ...item, category: value as ExpenseCategory };
+        }
         const parsed = Number.parseFloat(value);
         return { ...item, amount: Number.isFinite(parsed) ? parsed : 0 };
       }),
@@ -91,9 +111,29 @@ export function ReceiptReviewModal({
     setItems((prev) => prev.filter((item) => item.id !== id));
   }
 
+  async function handleTranslateAllItems() {
+    if (items.length === 0 || isTranslating) return;
+    setIsTranslating(true);
+    try {
+      const names = items.map((i) => i.name.trim());
+      const translated = await translateBatchToChinese(names);
+      setItems((prev) =>
+        prev.map((item, idx) => {
+          const zh = translated[idx] || item.chineseName;
+          return {
+            ...item,
+            chineseName: zh,
+            category: guessItemCategory(item.name, zh, item.category),
+          };
+        }),
+      );
+    } finally {
+      setIsTranslating(false);
+    }
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!draft) return;
     const cleanAmount = Number.parseFloat(amountStr);
     if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
       setValidationError('Enter a valid expense total greater than 0.');
@@ -101,20 +141,33 @@ export function ReceiptReviewModal({
     }
 
     const cleanItems = items
-      .filter((i) => i.name.trim().length > 0 || i.amount > 0)
+      .filter((i) => i.name.trim().length > 0 || i.chineseName.trim().length > 0 || i.amount > 0)
       .map((i) => ({
         id: i.id,
-        name: i.name.trim() || 'Item',
+        name: i.name.trim() || i.chineseName.trim() || 'Item',
+        chineseName: i.chineseName.trim(),
+        category: i.category,
         amount: Math.round((Number(i.amount) || 0) * 100) / 100,
       }));
 
+    // Derive receipt primary category from highest-spend item if items exist
+    let primaryCategory = category;
+    if (cleanItems.length > 0) {
+      const spendByCat = new Map<ExpenseCategory, number>();
+      for (const ci of cleanItems) {
+        spendByCat.set(ci.category, (spendByCat.get(ci.category) ?? 0) + ci.amount);
+      }
+      const top = Array.from(spendByCat.entries()).sort((a, b) => b[1] - a[1])[0];
+      if (top) primaryCategory = top[0];
+    }
+
     onSave(
       {
-        merchant: merchant.trim() || 'Untitled Receipt',
+        merchant: merchant.trim() || 'Untitled Shop',
         date: date || new Date().toISOString().slice(0, 10),
         amount: Math.round(cleanAmount * 100) / 100,
         currency,
-        category,
+        category: primaryCategory,
         items: cleanItems,
         note: note.trim(),
         thumbnailUrl: draft.thumbnailUrl,
@@ -206,7 +259,7 @@ export function ReceiptReviewModal({
                 {isRescanning && (
                   <div className="rescan-banner">
                     <ScanLine size={15} className="spin-slow" />
-                    Re-scanning receipt image…
+                    Re-scanning &amp; translating receipt…
                   </div>
                 )}
               </div>
@@ -279,17 +332,18 @@ export function ReceiptReviewModal({
                 )}
               </div>
 
-              {/* Merchant & Date */}
+              {/* Shop Name & Date */}
               <div className="form-row-2">
                 <div className="field">
-                  <label htmlFor="review-merchant-input" className="field-label">
-                    Merchant / Store
+                  <label htmlFor="review-merchant-input" className="field-label field-label-icon">
+                    <Store size={13} aria-hidden="true" />
+                    Shop Name (商店名稱)
                   </label>
                   <input
                     id="review-merchant-input"
                     type="text"
                     className="text-input"
-                    placeholder="e.g. Harbour Roasters"
+                    placeholder="e.g. Siam Square Boutique"
                     value={merchant}
                     onChange={(e) => setMerchant(e.target.value)}
                   />
@@ -308,46 +362,57 @@ export function ReceiptReviewModal({
                 </div>
               </div>
 
-              {/* Category selector */}
-              <div className="field">
-                <span className="field-label">Category</span>
-                <div className="category-pills">
-                  {CATEGORY_LIST.map((cat) => {
-                    const active = category === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        className={`cat-pill ${active ? 'active' : ''}`}
-                        style={
-                          active
-                            ? {
-                                backgroundColor: cat.softBg,
-                                color: cat.ink,
-                                borderColor: cat.color,
-                              }
-                            : undefined
-                        }
-                        onClick={() => setCategory(cat.id)}
-                      >
-                        <span
-                          className="cat-dot"
-                          style={{ backgroundColor: cat.color }}
-                        />
-                        {cat.label}
-                      </button>
-                    );
-                  })}
+              {/* Default Receipt Category (used when no line items or for tax/service) */}
+              {items.length === 0 && (
+                <div className="field">
+                  <span className="field-label">Category (分類)</span>
+                  <div className="category-pills">
+                    {CATEGORY_LIST.map((cat) => {
+                      const active = category === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          className={`cat-pill ${active ? 'active' : ''}`}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: cat.softBg,
+                                  color: cat.ink,
+                                  borderColor: cat.color,
+                                }
+                              : undefined
+                          }
+                          onClick={() => setCategory(cat.id)}
+                        >
+                          <span className="cat-dot" style={{ backgroundColor: cat.color }} />
+                          {cat.label} · {cat.zhLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Line items */}
+              {/* Itemized Descriptions, Chinese Translations & Per-Item Categories */}
               <div className="field">
                 <div className="items-header">
                   <span className="field-label">
-                    Line Items ({items.length})
+                    Items · 中文翻譯 &amp; Category ({items.length})
                   </span>
                   <div className="items-actions">
+                    {items.length > 0 && (
+                      <button
+                        id="review-translate-btn"
+                        type="button"
+                        className="link-btn"
+                        disabled={isTranslating}
+                        onClick={() => void handleTranslateAllItems()}
+                      >
+                        <Languages size={13} />
+                        {isTranslating ? 'Translating…' : 'Translate 中文'}
+                      </button>
+                    )}
                     {items.length > 0 && Math.abs(itemsSum - numericAmount) > 0.005 && (
                       <button
                         id="review-use-items-sum-btn"
@@ -372,38 +437,68 @@ export function ReceiptReviewModal({
                 {items.length > 0 ? (
                   <div className="line-items-list">
                     {items.map((item) => (
-                      <div key={item.id} className="line-item-row">
-                        <input
-                          type="text"
-                          className="line-item-name"
-                          placeholder="Item description"
-                          value={item.name}
-                          onChange={(e) => handleUpdateItem(item.id, 'name', e.target.value)}
-                        />
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          inputMode="decimal"
-                          className="line-item-price mono"
-                          value={item.amount || ''}
-                          placeholder="0.00"
-                          onChange={(e) => handleUpdateItem(item.id, 'amount', e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          className="icon-btn icon-btn-xs"
-                          onClick={() => handleRemoveItem(item.id)}
-                          aria-label="Remove item"
-                        >
-                          <X size={14} />
-                        </button>
+                      <div key={item.id} className="line-item-card">
+                        <div className="line-item-top">
+                          <input
+                            type="text"
+                            className="line-item-name"
+                            placeholder="Original item description"
+                            aria-label="Original item description"
+                            value={item.name}
+                            onChange={(e) => handleUpdateItem(item.id, 'name', e.target.value)}
+                          />
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            inputMode="decimal"
+                            className="line-item-price mono"
+                            aria-label="Item amount"
+                            value={item.amount || ''}
+                            placeholder="0.00"
+                            onChange={(e) => handleUpdateItem(item.id, 'amount', e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-xs"
+                            onClick={() => handleRemoveItem(item.id)}
+                            aria-label="Remove item"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+
+                        <div className="line-item-bottom">
+                          <input
+                            type="text"
+                            className="line-item-zh"
+                            placeholder="中文名稱 (Chinese translation)"
+                            aria-label="Chinese translation"
+                            value={item.chineseName}
+                            onChange={(e) =>
+                              handleUpdateItem(item.id, 'chineseName', e.target.value)
+                            }
+                          />
+                          <select
+                            className="line-item-cat-select"
+                            aria-label="Item category"
+                            value={item.category}
+                            onChange={(e) => handleUpdateItem(item.id, 'category', e.target.value)}
+                          >
+                            {CATEGORY_LIST.map((cat) => (
+                              <option key={cat.id} value={cat.id}>
+                                {cat.label} · {cat.zhLabel}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <p className="muted-hint">
-                    No itemized rows detected. You can still save the total or add items manually.
+                    No itemized rows detected. Click &ldquo;Add item&rdquo; to record individual
+                    descriptions, Chinese translations, and categories.
                   </p>
                 )}
               </div>
@@ -417,7 +512,7 @@ export function ReceiptReviewModal({
                   id="review-note-input"
                   type="text"
                   className="text-input"
-                  placeholder="e.g. Client lunch, reimbursable"
+                  placeholder="e.g. Bangkok trip Day 2"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
@@ -466,7 +561,7 @@ export function ReceiptReviewModal({
               id="review-save-btn"
               type="submit"
               className="btn btn-primary"
-              disabled={isRescanning}
+              disabled={isRescanning || isTranslating}
             >
               <Check size={17} />
               {isEditing

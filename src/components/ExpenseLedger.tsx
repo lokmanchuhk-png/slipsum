@@ -1,5 +1,5 @@
-import { Receipt, Trash2 } from 'lucide-react';
-import type { ReceiptExpense } from '../types';
+import { Receipt, Store, Trash2 } from 'lucide-react';
+import type { ExpenseCategory, ReceiptExpense } from '../types';
 import { CATEGORIES, formatMoney } from '../utils/currency';
 
 interface ExpenseLedgerProps {
@@ -25,8 +25,8 @@ export function ExpenseLedger({
         </div>
         <h3>No receipts scanned yet</h3>
         <p>
-          Snap a photo of any receipt or upload images above. SlipSum reads the total right on your
-          device and keeps a running sum of all your expenses.
+          Snap a receipt photo to extract each item, translate descriptions into Chinese (中文),
+          record the shop, and group spending into Food, Clothes, Accessories, and more.
         </p>
         <button
           id="empty-try-sample-btn"
@@ -49,9 +49,21 @@ export function ExpenseLedger({
   }
 
   return (
-    <ul className="ledger-list" aria-label="Scanned receipt expenses">
+    <ul className="ledger-list" aria-label="Scanned receipts by shop">
       {receipts.map((receipt) => {
-        const cat = CATEGORIES[receipt.category] ?? CATEGORIES.other;
+        const catSet = new Set<ExpenseCategory>();
+        if (receipt.items.length > 0) {
+          receipt.items.forEach((item) => catSet.add(item.category));
+        } else {
+          catSet.add(receipt.category);
+        }
+        const cats = Array.from(catSet);
+
+        const itemPreview = receipt.items
+          .slice(0, 4)
+          .map((item) => item.chineseName || item.name)
+          .join(' · ');
+
         return (
           <li key={receipt.id} className="ledger-item">
             <button
@@ -69,23 +81,35 @@ export function ExpenseLedger({
 
               <div className="ledger-meta">
                 <div className="ledger-merchant-line">
+                  <Store size={13} className="ledger-shop-icon" aria-hidden="true" />
                   <span className="ledger-merchant">{receipt.merchant}</span>
                 </div>
                 <div className="ledger-sub-line">
                   <span className="mono ledger-date">{receipt.date}</span>
-                  <span
-                    className="ledger-cat-tag"
-                    style={{ backgroundColor: cat.softBg, color: cat.ink }}
-                  >
-                    {cat.label}
-                  </span>
+                  {cats.map((catId) => {
+                    const cat = CATEGORIES[catId] ?? CATEGORIES.other;
+                    return (
+                      <span
+                        key={catId}
+                        className="ledger-cat-tag"
+                        style={{ backgroundColor: cat.softBg, color: cat.ink }}
+                      >
+                        {cat.label} · {cat.zhLabel}
+                      </span>
+                    );
+                  })}
                   {receipt.items.length > 0 && (
                     <span className="ledger-item-count">
                       {receipt.items.length} item{receipt.items.length === 1 ? '' : 's'}
                     </span>
                   )}
-                  {receipt.note && <span className="ledger-note">· {receipt.note}</span>}
                 </div>
+                {itemPreview && (
+                  <div className="ledger-items-preview">
+                    {itemPreview}
+                    {receipt.items.length > 4 ? ` +${receipt.items.length - 4}` : ''}
+                  </div>
+                )}
               </div>
 
               <div className="ledger-amount mono">
