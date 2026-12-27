@@ -1,32 +1,18 @@
-# React + TypeScript + Vite
+# SlipSum
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+On-device receipt photo scanner and expense tally web app.
 
-Currently, two official plugins are available:
+**Live App:** https://lokmanchuhk-png.github.io/slipsum/
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
+- **Take Receipt Photo / Live Camera Viewfinder**: Capture receipts directly from your phone rear camera or webcam, or upload/drop multiple receipt photos at once.
+- **100% On-Device OCR (Tesseract.js)**: Extracts merchant name, date, currency, line items, category, and total privately in your browser — no API keys or server uploads.
+- **Bilingual OCR Support**: Switch between English (Fast), English + 繁體中文, and English + 简体中文.
+- **Smart Total Picker & Review Sheet**: One-tap detected amount chips, rotate & contrast-enhanced re-scan, editable line items, and raw OCR inspector.
+- **Running Expense Sum & Export**: Category breakdown bar, search/date filters, `localStorage` persistence, plain-text summary copy, and CSV export.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+## Local Development
+```bash
+npm install
+npm run dev
 ```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
